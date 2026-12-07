@@ -99,6 +99,11 @@ globals:
     type: int
     restore_value: no
     initial_value: '0'
+  # Какой термостат сейчас редактируется в меню настроек (true = Т1, false = Т2)
+  - id: settings_profile_t1
+    type: bool
+    restore_value: no
+    initial_value: 'true'
   # Флаг редактирования параметра внутри меню настроек
   - id: editing_menu_item
     type: bool
@@ -912,11 +917,14 @@ binary_sensor:
                   id(ui_page) = 0;
                 } else {
                   id(menu_index) = 0;
+                  id(settings_profile_t1) = (m != "Термостат 2");
                   id(editing_menu_item) = false;
                   id(ui_page) = 2;
                 }
               } else if (id(ui_page) == 2) {
-                if (id(menu_index) == 7) {
+                if (id(menu_index) == 0) {
+                  id(settings_profile_t1) = !id(settings_profile_t1);
+                } else if (id(menu_index) == 8) {
                   id(flip_display).toggle();
                 } else {
                   id(editing_menu_item) = !id(editing_menu_item);
@@ -1017,38 +1025,40 @@ binary_sensor:
             } else if (m == "Розетка") {
               id(hw_relay).turn_on();
             }
-            } else if (id(ui_page) == 1) {
-              id(mode_select_index) = (id(mode_select_index) + 1) % 4;
-            } else if (id(ui_page) == 2) {
-              if (!id(editing_menu_item)) {
-                id(menu_index) = (id(menu_index) + 1) % 8;
-              } else {
-                int idx = id(menu_index);
-                bool is_t1 = (m == "Термостат 1");
-                if (idx == 0) {
-                  auto n = is_t1 ? id(t1_heat_diff) : id(t2_heat_diff);
-                  n->make_call().set_value(std::min(5.0f, n->state + 0.1f)).perform();
-                } else if (idx == 1) {
-                  auto n = is_t1 ? id(t1_cool_diff) : id(t2_cool_diff);
-                  n->make_call().set_value(std::min(5.0f, n->state + 0.1f)).perform();
-                } else if (idx == 2) {
-                  auto n = is_t1 ? id(t1_min_temp) : id(t2_min_temp);
-                  n->make_call().set_value(std::min(28.0f, n->state + 0.5f)).perform();
-                } else if (idx == 3) {
-                  auto n = is_t1 ? id(t1_max_temp) : id(t2_max_temp);
-                  n->make_call().set_value(std::min(28.0f, n->state + 0.5f)).perform();
-                } else if (idx == 4) {
-                  auto n = is_t1 ? id(t1_step) : id(t2_step);
-                  n->make_call().set_value(std::min(1.0f, n->state + 0.1f)).perform();
-                } else if (idx == 5) {
-                  id(display_brightness).make_call().set_value(std::min(100.0f, id(display_brightness).state + 10.0f)).perform();
-                } else if (idx == 6) {
-                  id(display_sleep_sec).make_call().set_value(std::min(300.0f, id(display_sleep_sec).state + 10.0f)).perform();
-                } else if (idx == 7) {
-                  id(flip_display).toggle();
-                }
+          } else if (id(ui_page) == 1) {
+            id(mode_select_index) = (id(mode_select_index) + 1) % 4;
+          } else if (id(ui_page) == 2) {
+            if (!id(editing_menu_item)) {
+              id(menu_index) = (id(menu_index) + 1) % 9;
+            } else {
+              int idx = id(menu_index);
+              bool is_t1 = id(settings_profile_t1);
+              if (idx == 0) {
+                id(settings_profile_t1) = !id(settings_profile_t1);
+              } else if (idx == 1) {
+                auto n = is_t1 ? id(t1_heat_diff) : id(t2_heat_diff);
+                n->make_call().set_value(std::min(5.0f, n->state + 0.1f)).perform();
+              } else if (idx == 2) {
+                auto n = is_t1 ? id(t1_cool_diff) : id(t2_cool_diff);
+                n->make_call().set_value(std::min(5.0f, n->state + 0.1f)).perform();
+              } else if (idx == 3) {
+                auto n = is_t1 ? id(t1_min_temp) : id(t2_min_temp);
+                n->make_call().set_value(std::min(28.0f, n->state + 0.5f)).perform();
+              } else if (idx == 4) {
+                auto n = is_t1 ? id(t1_max_temp) : id(t2_max_temp);
+                n->make_call().set_value(std::min(28.0f, n->state + 0.5f)).perform();
+              } else if (idx == 5) {
+                auto n = is_t1 ? id(t1_step) : id(t2_step);
+                n->make_call().set_value(std::min(1.0f, n->state + 0.1f)).perform();
+              } else if (idx == 6) {
+                id(display_brightness).make_call().set_value(std::min(100.0f, id(display_brightness).state + 10.0f)).perform();
+              } else if (idx == 7) {
+                id(display_sleep_sec).make_call().set_value(std::min(300.0f, id(display_sleep_sec).state + 10.0f)).perform();
+              } else if (idx == 8) {
+                id(flip_display).toggle();
               }
             }
+          }
 
   - platform: gpio
     id: btn_minus
@@ -1089,40 +1099,43 @@ binary_sensor:
                 id(temp_target_edit) = std::max(min_t, id(temp_target_edit) - step);
               }
             } else if (m == "Розетка") {
-            id(hw_relay).turn_off();
+              id(hw_relay).turn_off();
             }
-            } else if (id(ui_page) == 1) {
+          } else if (id(ui_page) == 1) {
             id(mode_select_index) = (id(mode_select_index) + 3) % 4;
-            } else if (id(ui_page) == 2) {
+          } else if (id(ui_page) == 2) {
             if (!id(editing_menu_item)) {
-            id(menu_index) = (id(menu_index) + 7) % 8;
+              id(menu_index) = (id(menu_index) + 8) % 9;
             } else {
-            int idx = id(menu_index);
-            bool is_t1 = (m == "Термостат 1");
-            if (idx == 0) {
-            auto n = is_t1 ? id(t1_heat_diff) : id(t2_heat_diff);
-            n->make_call().set_value(std::max(0.1f, n->state - 0.1f)).perform();
-            } else if (idx == 1) {
-            auto n = is_t1 ? id(t1_cool_diff) : id(t2_cool_diff);
-            n->make_call().set_value(std::max(0.1f, n->state - 0.1f)).perform();
-            } else if (idx == 2) {
-            auto n = is_t1 ? id(t1_min_temp) : id(t2_min_temp);
-            n->make_call().set_value(std::max(3.0f, n->state - 0.5f)).perform();
-            } else if (idx == 3) {
-            auto n = is_t1 ? id(t1_max_temp) : id(t2_max_temp);
-            n->make_call().set_value(std::max(3.0f, n->state - 0.5f)).perform();
-            } else if (idx == 4) {
-            auto n = is_t1 ? id(t1_step) : id(t2_step);
-            n->make_call().set_value(std::max(0.1f, n->state - 0.1f)).perform();
-            } else if (idx == 5) {
-            id(display_brightness).make_call().set_value(std::max(10.0f, id(display_brightness).state - 10.0f)).perform();
-            } else if (idx == 6) {
-            id(display_sleep_sec).make_call().set_value(std::max(0.0f, id(display_sleep_sec).state - 10.0f)).perform();
-            } else if (idx == 7) {
-            id(flip_display).toggle();
+              int idx = id(menu_index);
+              bool is_t1 = id(settings_profile_t1);
+              if (idx == 0) {
+                id(settings_profile_t1) = !id(settings_profile_t1);
+              } else if (idx == 1) {
+                auto n = is_t1 ? id(t1_heat_diff) : id(t2_heat_diff);
+                n->make_call().set_value(std::max(0.1f, n->state - 0.1f)).perform();
+              } else if (idx == 2) {
+                auto n = is_t1 ? id(t1_cool_diff) : id(t2_cool_diff);
+                n->make_call().set_value(std::max(0.1f, n->state - 0.1f)).perform();
+              } else if (idx == 3) {
+                auto n = is_t1 ? id(t1_min_temp) : id(t2_min_temp);
+                n->make_call().set_value(std::max(3.0f, n->state - 0.5f)).perform();
+              } else if (idx == 4) {
+                auto n = is_t1 ? id(t1_max_temp) : id(t2_max_temp);
+                n->make_call().set_value(std::max(3.0f, n->state - 0.5f)).perform();
+              } else if (idx == 5) {
+                auto n = is_t1 ? id(t1_step) : id(t2_step);
+                n->make_call().set_value(std::max(0.1f, n->state - 0.1f)).perform();
+              } else if (idx == 6) {
+                id(display_brightness).make_call().set_value(std::max(10.0f, id(display_brightness).state - 10.0f)).perform();
+              } else if (idx == 7) {
+                id(display_sleep_sec).make_call().set_value(std::max(0.0f, id(display_sleep_sec).state - 10.0f)).perform();
+              } else if (idx == 8) {
+                id(flip_display).toggle();
+              }
             }
-            }
-            }
+          }
+
 
 # ==============================================================================
 # ДИСПЛЕЙ SSD1306 SPI С КИРИЛЛИЦЕЙ И ИНТЕРФЕЙСОМ
@@ -1205,6 +1218,7 @@ display:
       it.print(126, 41, id(font_icon), TextAlign::CENTER_RIGHT, "\uF077");
       }
       }
+
       } else if (id(ui_page) == 1) {
       int idx = id(mode_select_index);
       it.print(64, 0, id(font_small), TextAlign::TOP_CENTER, "Выбор режима");
@@ -1215,45 +1229,63 @@ display:
       else label = "Настройки";it.print(2, 32, id(font_title), TextAlign::CENTER_LEFT, "<");
       it.printf(64, 32, id(font_title), TextAlign::CENTER, "%s", label);
       it.print(126, 32, id(font_title), TextAlign::CENTER_RIGHT, ">");it.print(0, 52, id(font_small), "+/-:выб  M:ОК  B:вых");
+
       } else if (id(ui_page) == 2) {
       int idx = id(menu_index);
-      bool is_t1 = (m == "Термостат 1");
+      bool is_t1 = id(settings_profile_t1);
       bool edit = id(editing_menu_item);
-      it.printf(0, 0, id(font_small), "Настройка (%d/8)", idx + 1);
-      it.line(0, 14, 128, 14);const char* prefix = edit ? "[изм] " : "> ";if (idx == 0) {
-      float val = is_t1 ? id(t1_heat_diff).state : id(t2_heat_diff).state;
-      it.print(0, 20, id(font_small), "Допуск нагрева:");
-      it.printf(0, 38, id(font_small), "%s%.1f °C", prefix, val);
-      } else if (idx == 1) {
-      float val = is_t1 ? id(t1_cool_diff).state : id(t2_cool_diff).state;
-      it.print(0, 20, id(font_small), "Допуск охлажд.:");
-      it.printf(0, 38, id(font_small), "%s%.1f °C", prefix, val);
-      } else if (idx == 2) {
-      float val = is_t1 ? id(t1_min_temp).state : id(t2_min_temp).state;
-      it.print(0, 20, id(font_small), "Мин. шкалы:");
-      it.printf(0, 38, id(font_small), "%s%.1f °C", prefix, val);
-      } else if (idx == 3) {
-      float val = is_t1 ? id(t1_max_temp).state : id(t2_max_temp).state;
-      it.print(0, 20, id(font_small), "Макс. шкалы:");
-      it.printf(0, 38, id(font_small), "%s%.1f °C", prefix, val);
-      } else if (idx == 4) {
-      float val = is_t1 ? id(t1_step).state : id(t2_step).state;
-      it.print(0, 20, id(font_small), "Шаг температуры:");
-      it.printf(0, 38, id(font_small), "%s%.1f °C", prefix, val);
-      } else if (idx == 5) {
-      it.print(0, 20, id(font_small), "Яркость экрана:");
-      it.printf(0, 38, id(font_small), "%s%.0f %%", prefix, id(display_brightness).state);
-      } else if (idx == 6) {
-      it.print(0, 20, id(font_small), "Сон экрана (сек):");
-      it.printf(0, 38, id(font_small), "%s%.0f сек", prefix, id(display_sleep_sec).state);
-      } else if (idx == 7) {
-      it.print(0, 20, id(font_small), "Поворот 180°:");
-      it.printf(0, 38, id(font_small), "> %s", id(flip_display).state ? "Включен" : "Обычный");
-      }if (edit) {
-      it.print(0, 52, id(font_small), "+/-:изм  M:ОК");
+      const char* prof_name = is_t1 ? id(name_t1).state.c_str() : id(name_t2).state.c_str();
+
+      if (idx >= 1 && idx <= 5) {
+        it.printf(0, 0, id(font_small), "%s (%d/9)", prof_name, idx + 1);
       } else {
-      it.print(0, 52, id(font_small), "+/-:лист M:изм B:вых");
+        it.printf(0, 0, id(font_small), "Настройка (%d/9)", idx + 1);
       }
+      it.line(0, 14, 128, 14);
+
+      const char* prefix = edit ? "[изм] " : "> ";
+
+      if (idx == 0) {
+        it.print(0, 20, id(font_small), "Профиль термостата:");
+        it.printf(0, 38, id(font_small), "> %s", prof_name);
+      } else if (idx == 1) {
+        float val = is_t1 ? id(t1_heat_diff).state : id(t2_heat_diff).state;
+        it.print(0, 20, id(font_small), "Допуск нагрева:");
+        it.printf(0, 38, id(font_small), "%s%.1f °C", prefix, val);
+      } else if (idx == 2) {
+        float val = is_t1 ? id(t1_cool_diff).state : id(t2_cool_diff).state;
+        it.print(0, 20, id(font_small), "Допуск охлажд.:");
+        it.printf(0, 38, id(font_small), "%s%.1f °C", prefix, val);
+      } else if (idx == 3) {
+        float val = is_t1 ? id(t1_min_temp).state : id(t2_min_temp).state;
+        it.print(0, 20, id(font_small), "Мин. шкалы:");
+        it.printf(0, 38, id(font_small), "%s%.1f °C", prefix, val);
+      } else if (idx == 4) {
+        float val = is_t1 ? id(t1_max_temp).state : id(t2_max_temp).state;
+        it.print(0, 20, id(font_small), "Макс. шкалы:");
+        it.printf(0, 38, id(font_small), "%s%.1f °C", prefix, val);
+      } else if (idx == 5) {
+        float val = is_t1 ? id(t1_step).state : id(t2_step).state;
+        it.print(0, 20, id(font_small), "Шаг температуры:");
+        it.printf(0, 38, id(font_small), "%s%.1f °C", prefix, val);
+      } else if (idx == 6) {
+        it.print(0, 20, id(font_small), "Яркость экрана:");
+        it.printf(0, 38, id(font_small), "%s%.0f %%", prefix, id(display_brightness).state);
+      } else if (idx == 7) {
+        it.print(0, 20, id(font_small), "Сон экрана (сек):");
+        it.printf(0, 38, id(font_small), "%s%.0f сек", prefix, id(display_sleep_sec).state);
+      } else if (idx == 8) {
+        it.print(0, 20, id(font_small), "Поворот 180°:");
+        it.printf(0, 38, id(font_small), "> %s", id(flip_display).state ? "Включен" : "Обычный");
+      }
+      if (idx == 0 || idx == 8) {
+        it.print(0, 52, id(font_small), "+/-:лист M:перекл B:вых");
+      } else if (edit) {
+        it.print(0, 52, id(font_small), "+/-:изм  M:ОК");
+      } else {
+        it.print(0, 52, id(font_small), "+/-:лист M:изм B:вых");
+      }
+
       } else if (id(ui_page) == 3) {
       it.print(0, 0, id(font_small), "Информация");
       it.line(0, 14, 128, 14);
@@ -1261,6 +1293,7 @@ display:
       it.printf(0, 33, id(font_small), "Wi-Fi: %.0f dBm", id(wifi_dbm).state);
       auto ip = WiFi.localIP();
       it.printf(0, 48, id(font_small), "IP: %d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3]);
+
       } else if (id(ui_page) == 4) {
       it.print(2, 8, id(font_title), TextAlign::TOP_LEFT, "Режим");
       it.print(2, 28, id(font_large), TextAlign::TOP_LEFT, "AP");
