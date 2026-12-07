@@ -1,0 +1,9 @@
+.esphome/
+.device-builder*
+.receiver_peers.json
+.offloader_pairings.json
+.DS_Store
+secret.*
+*.back[0-9]*
+*.bin
+*.uf2
