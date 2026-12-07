@@ -52,10 +52,8 @@ wifi:
   reboot_timeout: 0s
   on_connect:
     - lambda: |-
-        if (id(pairing_active) || id(ui_page) == 4) {
-          id(stop_pairing_ap).execute();
-        }
-
+        id(pairing_active) = false;
+        if (id(ui_page) == 4) id(ui_page) = 0;
 
 captive_portal:
 
@@ -783,6 +781,7 @@ script:
           id(editing_menu_item) = false;
           id(ui_page) = 4;
           id(wake_screen).execute();
+          WiFi.disconnect(false);
           WiFi.mode(WIFI_AP_STA);
           WiFi.softAP("Thermostat_TP5W", "kJLSee7EBOD8");
           if (captive_portal::global_captive_portal != nullptr) {
@@ -806,15 +805,13 @@ script:
           condition:
             lambda: |-
               return !id(pairing_active)
-                  || (WiFi.status() == WL_CONNECTED)
                   || (captive_portal::global_captive_portal != nullptr && !captive_portal::global_captive_portal->is_active());
       - if:
           condition:
             lambda: 'return id(pairing_active);'
           then:
-            - delay: 1s
-            - script.execute: stop_pairing_ap
-
+            - delay: 2s
+            - lambda: 'ESP.restart();'
 
   - id: stop_pairing_ap
     mode: single
