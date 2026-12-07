@@ -52,8 +52,10 @@ wifi:
   reboot_timeout: 0s
   on_connect:
     - lambda: |-
-        id(pairing_active) = false;
-        if (id(ui_page) == 4) id(ui_page) = 0;
+        if (id(pairing_active) || id(ui_page) == 4) {
+          id(stop_pairing_ap).execute();
+        }
+
 
 captive_portal:
 
@@ -803,13 +805,16 @@ script:
       - wait_until:
           condition:
             lambda: |-
-              return !id(pairing_active) || (captive_portal::global_captive_portal != nullptr && !captive_portal::global_captive_portal->is_active());
+              return !id(pairing_active)
+                  || (WiFi.status() == WL_CONNECTED)
+                  || (captive_portal::global_captive_portal != nullptr && !captive_portal::global_captive_portal->is_active());
       - if:
           condition:
             lambda: 'return id(pairing_active);'
           then:
-            - delay: 2s
-            - lambda: 'ESP.restart();'
+            - delay: 1s
+            - script.execute: stop_pairing_ap
+
 
   - id: stop_pairing_ap
     mode: single
