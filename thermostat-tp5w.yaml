@@ -1,0 +1,1268 @@
+# Board: Generic - BK7231N
+# Definition: definitions/boards/generic-bk7231n-qfn32/manifest.yaml
+
+esphome:
+  name: thermostat-tp5w
+  friendly_name: Thermostat_TP5W
+  includes:
+    - openbeken_components/bk_adc6.h
+  on_boot:
+    priority: -100
+    then:
+      - script.execute: wake_screen
+      - script.execute: apply_mode_logic
+      - delay: 10s
+      - lambda: 'id(sensor_ready) = true;'
+      - output.turn_off: buzzer_pwm
+      - delay: 8s
+      - lambda: |-
+          // Если через 18 секунд после старта Wi-Fi так и не подключился — открываем экран AP
+          if (WiFi.status() != WL_CONNECTED) {
+            id(pairing_active) = true;
+            id(ui_page) = 4;
+            id(wake_screen).execute();
+          }
+
+bk72xx:
+  board: generic-bk7231n-qfn32-tuya
+
+external_components:
+  - source:
+      type: local
+      path: openbeken_components
+    components: [spi]
+
+logger:
+  level: INFO
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+
+wifi:
+  # ssid: !secret wifi_ssid
+  # password: !secret wifi_password
+  ap:
+    ssid: Thermostat_TP5W
+    password: kJLSee7EBOD8
+    ap_timeout: 5min
+  reboot_timeout: 0s
+  on_connect:
+    - lambda: |-
+        id(pairing_active) = false;
+        if (id(ui_page) == 4) id(ui_page) = 0;
+
+captive_portal:
+
+# web_server:
+#   port: 80
+#   local: true
+#   log: false
+
+# BK7231N GPIO:
+# P6: PWM,
+# P8: WifiLED
+# P9: LED_n
+# P20: Rel
+# P21: ADC (NTC)
+# P22: Btn (Mode)
+# P23: Btn (Back)
+# P24: Btn (+)
+# P26: Btn (-)
+
+# BK7231 >> SSD1306 SPI
+# P14: D0(SCK)
+# P16: D1(MOSI)
+# P15: CS (Chip Select - low)
+# P17: RES (Reset - low)
+# P28: D/C (Data/Command)
+
+# ==============================================================================
+# ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ
+# ==============================================================================
+globals:
+  # 0 = Главный/ВЫКЛ, 1 = Выбор режима (карусель), 2 = Настройки, 3 = Инфо, 4 = AP
+  - id: ui_page
+    type: int
+    restore_value: no
+    initial_value: '0'
+  # Индекс в карусели выбора режима (0 = Т1, 1 = Т2, 2 = Розетка, 3 = Настройки)
+  - id: mode_select_index
+    type: int
+    restore_value: no
+    initial_value: '0'
+  # Индекс пункта в меню настроек (0..7)
+  - id: menu_index
+    type: int
+    restore_value: no
+    initial_value: '0'
+  # Флаг редактирования параметра внутри меню настроек
+  - id: editing_menu_item
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  # Последний активный рабочий режим перед переходом в "Выкл"
+  - id: last_active_mode
+    type: std::string
+    restore_value: yes
+    initial_value: '"Термостат 1"'
+  # Флаг отображения заставки "ВКЛ" на 2 секунды при выходе из режима "Выкл"
+  - id: showing_power_on
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  # Флаг активности экрана (true = горит, false = спит)
+  - id: screen_awake
+    type: bool
+    restore_value: no
+    initial_value: 'true'
+  # Таймер обратного отсчёта до сна экрана (в секундах)
+  - id: sleep_counter
+    type: int
+    restore_value: no
+    initial_value: '30'
+  # Флаг готовности устройства от ложных переключений реле после старта
+  - id: sensor_ready
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  # Флаг обрыва NTC датчика
+  - id: sensor_fault
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  # Для режима редактирования целевой температуры на главном экране
+  - id: editing_target
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: temp_target_edit
+    type: float
+    restore_value: no
+    initial_value: '20.0'
+  # Флаг режима сопряжения
+  - id: pairing_active
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+
+qr_code:
+  - id: qr_ap_wifi
+    value: "WIFI:T:WPA;S:Thermostat_TP5W;P:kJLSee7EBOD8;;"
+    ecc: LOW
+
+# ==============================================================================
+# НАСТРАИВАЕМЫЕ ИМЕНА РЕЖИМОВ ИЗ HOME ASSISTANT
+# ==============================================================================
+text:
+  - platform: template
+    name: "Имя термостата 1"
+    id: name_t1
+    optimistic: true
+    restore_value: true
+    initial_value: "Прогрев"
+    mode: text
+    icon: "mdi:rename-box"
+
+  - platform: template
+    name: "Имя термостата 2"
+    id: name_t2
+    optimistic: true
+    restore_value: true
+    initial_value: "Комфорт"
+    mode: text
+    icon: "mdi:rename-box"
+
+# ==============================================================================
+# ВЫБОР АКТИВНОГО РЕЖИМА РАБОТЫ УСТРОЙСТВА
+# ==============================================================================
+select:
+  - platform: template
+    name: "Режим устройства"
+    id: device_mode
+    optimistic: true
+    restore_value: true
+    options:
+      - "Термостат 1"
+      - "Термостат 2"
+      - "Розетка"
+      - "Выкл"
+    initial_option: "Термостат 1"
+    icon: "mdi:thermostat-auto"
+    on_value:
+      then:
+        - lambda: |-
+            if (x != "Выкл") {
+              id(last_active_mode) = x;
+            }
+        - script.execute: apply_mode_logic
+
+# ==============================================================================
+# НАСТРОЙКИ ТЕРМОСТАТА 1, ТЕРМОСТАТА 2 И ЭКРАНА
+# ==============================================================================
+number:
+  - platform: template
+    name: "Т1: Допуск нагрева (гистерезис)"
+    id: t1_heat_diff
+    optimistic: true
+    restore_value: true
+    min_value: 0.1
+    max_value: 5.0
+    step: 0.1
+    initial_value: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+
+  - platform: template
+    name: "Т1: Допуск охлаждения (гистерезис)"
+    id: t1_cool_diff
+    optimistic: true
+    restore_value: true
+    min_value: 0.1
+    max_value: 5.0
+    step: 0.1
+    initial_value: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+
+  - platform: template
+    name: "Т1: Мин. температура шкалы"
+    id: t1_min_temp
+    optimistic: true
+    restore_value: true
+    min_value: 3.0
+    max_value: 28.0
+    step: 0.5
+    initial_value: 3.0
+    unit_of_measurement: "°C"
+    mode: box
+
+  - platform: template
+    name: "Т1: Макс. температура шкалы"
+    id: t1_max_temp
+    optimistic: true
+    restore_value: true
+    min_value: 3.0
+    max_value: 28.0
+    step: 0.5
+    initial_value: 28.0
+    unit_of_measurement: "°C"
+    mode: box
+
+  - platform: template
+    name: "Т1: Шаг регулировки"
+    id: t1_step
+    optimistic: true
+    restore_value: true
+    min_value: 0.1
+    max_value: 1.0
+    step: 0.1
+    initial_value: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+
+  - platform: template
+    name: "Т2: Допуск нагрева (гистерезис)"
+    id: t2_heat_diff
+    optimistic: true
+    restore_value: true
+    min_value: 0.1
+    max_value: 5.0
+    step: 0.1
+    initial_value: 0.3
+    unit_of_measurement: "°C"
+    mode: box
+
+  - platform: template
+    name: "Т2: Допуск охлаждения (гистерезис)"
+    id: t2_cool_diff
+    optimistic: true
+    restore_value: true
+    min_value: 0.1
+    max_value: 5.0
+    step: 0.1
+    initial_value: 0.3
+    unit_of_measurement: "°C"
+    mode: box
+
+  - platform: template
+    name: "Т2: Мин. температура шкалы"
+    id: t2_min_temp
+    optimistic: true
+    restore_value: true
+    min_value: 3.0
+    max_value: 28.0
+    step: 0.5
+    initial_value: 15.0
+    unit_of_measurement: "°C"
+    mode: box
+
+  - platform: template
+    name: "Т2: Макс. температура шкалы"
+    id: t2_max_temp
+    optimistic: true
+    restore_value: true
+    min_value: 3.0
+    max_value: 28.0
+    step: 0.5
+    initial_value: 28.0
+    unit_of_measurement: "°C"
+    mode: box
+
+  - platform: template
+    name: "Т2: Шаг регулировки"
+    id: t2_step
+    optimistic: true
+    restore_value: true
+    min_value: 0.1
+    max_value: 1.0
+    step: 0.1
+    initial_value: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+
+  - platform: template
+    name: "Яркость экрана"
+    id: display_brightness
+    optimistic: true
+    restore_value: true
+    min_value: 10
+    max_value: 100
+    step: 10
+    initial_value: 80
+    unit_of_measurement: "%"
+    on_value:
+      then:
+        - lambda: |-
+            id(oled_display).set_contrast(x / 100.0f);
+
+  - platform: template
+    name: "Сон экрана (0 = выкл)"
+    id: display_sleep_sec
+    optimistic: true
+    restore_value: true
+    min_value: 0
+    max_value: 300
+    step: 10
+    initial_value: 30
+    unit_of_measurement: "s"
+
+  - platform: template
+    name: "Калибровка датчика NTC"
+    id: temp_offset
+    optimistic: true
+    restore_value: true
+    min_value: -5.0
+    max_value: 5.0
+    step: 0.1
+    initial_value: 0.0
+    unit_of_measurement: "°C"
+
+switch:
+  - platform: gpio
+    id: hw_relay
+    pin: P20
+
+  - platform: template
+    name: "Розетка"
+    id: socket_switch
+    icon: "mdi:power-socket-eu"
+    lambda: |-
+      if (id(device_mode).current_option().str() == "Розетка") {
+        return id(hw_relay).state;
+      }
+      return false;
+    turn_on_action:
+      - lambda: |-
+          bool was_off = (id(device_mode).current_option().str() == "Выкл");
+          if (id(device_mode).current_option().str() != "Розетка") {
+            id(device_mode).make_call().set_option("Розетка").perform();
+          }
+          if (was_off) {
+            id(power_on_banner).execute();
+          }
+      - switch.turn_on: hw_relay
+    turn_off_action:
+      - if:
+          condition:
+            lambda: 'return id(device_mode).current_option().str() == "Розетка";'
+          then:
+            - switch.turn_off: hw_relay
+
+  - platform: template
+    name: "Переворот экрана 180°"
+    id: flip_display
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    icon: "mdi:screen-rotation"
+    on_turn_on:
+      - lambda: 'id(oled_display).set_rotation(DISPLAY_ROTATION_180_DEGREES);'
+    on_turn_off:
+      - lambda: 'id(oled_display).set_rotation(DISPLAY_ROTATION_0_DEGREES);'
+
+# ==============================================================================
+# ДАТЧИК ТЕМПЕРАТУРЫ NTC НА P21 (ADC6)
+# ==============================================================================
+sensor:
+  - platform: template
+    id: ntc_voltage
+    update_interval: 3s
+    internal: true
+    lambda: |-
+      bool r = id(hw_relay).state;
+      bool l1 = ((id(ui_page) == 1 || id(ui_page) == 2 || id(ui_page) == 4 || id(editing_target)) && id(screen_awake));
+      bool l2 = (WiFi.status() == WL_CONNECTED);
+      uint16_t raw = read_bk_adc_channel(6, r, l1, l2);
+      return (raw / 4095.0f) * 4.8f;
+
+  - platform: resistance
+    sensor: ntc_voltage
+    id: ntc_resistance
+    configuration: DOWNSTREAM
+    resistor: 10kOhm
+    reference_voltage: 3.3V
+    internal: true
+
+  - platform: ntc
+    sensor: ntc_resistance
+    name: "Температура"
+    id: room_temp
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    calibration:
+      b_constant: 3950
+      reference_temperature: 25°C
+      reference_resistance: 10kOhm
+    filters:
+      - sliding_window_moving_average:
+          window_size: 3
+          send_every: 1
+      - lambda: 'return x + id(temp_offset).state;'
+
+  - platform: wifi_signal
+    id: wifi_dbm
+    update_interval: 30s
+    internal: true
+
+# ==============================================================================
+# ДВА НЕЗАВИСИМЫХ ТЕРМОСТАТА (CLIMATE)
+# ==============================================================================
+climate:
+  - platform: thermostat
+    name: "Термостат 1"
+    id: climate_1
+    sensor: room_temp
+    min_heating_off_time: 10s
+    min_heating_run_time: 10s
+    min_idle_time: 5s
+    default_preset: Home
+    preset:
+      - name: Home
+        default_target_temperature_low: 10.0 °C
+    visual:
+      min_temperature: 3.0 °C
+      max_temperature: 28.0 °C
+      temperature_step: 0.5 °C
+    heat_deadband: 0.5 °C
+    heat_overrun: 0.5 °C
+    heat_action: []
+    idle_action: []
+    off_mode:
+      - if:
+          condition:
+            lambda: 'return id(device_mode).current_option().str() == "Термостат 1";'
+          then:
+            - switch.turn_off: hw_relay
+    on_state:
+      - lambda: |-
+          float min_t = id(t1_min_temp).state;
+          float max_t = id(t1_max_temp).state;
+          if (min_t > max_t) max_t = min_t;
+          if (id(climate_1).target_temperature < min_t) {
+            auto call = id(climate_1).make_call();
+            call.set_target_temperature(min_t);
+            call.perform();
+          } else if (id(climate_1).target_temperature > max_t) {
+            auto call = id(climate_1).make_call();
+            call.set_target_temperature(max_t);
+            call.perform();
+          }
+    on_control:
+      - lambda: |-
+          bool was_off = (id(device_mode).current_option().str() == "Выкл");
+          if (x.get_mode().has_value()) {
+            if (*x.get_mode() == climate::CLIMATE_MODE_HEAT) {
+              if (id(device_mode).current_option().str() != "Термостат 1") {
+                id(device_mode).make_call().set_option("Термостат 1").perform();
+                if (was_off) id(power_on_banner).execute();
+              }
+            } else if (*x.get_mode() == climate::CLIMATE_MODE_OFF) {
+              if (id(device_mode).current_option().str() == "Термостат 1") {
+                id(hw_relay).turn_off();
+              }
+            }
+          } else if (x.get_target_temperature().has_value()) {
+            if (id(device_mode).current_option().str() != "Термостат 1") {
+              id(device_mode).make_call().set_option("Термостат 1").perform();
+              if (was_off) id(power_on_banner).execute();
+            }
+          }
+
+  - platform: thermostat
+    name: "Термостат 2"
+    id: climate_2
+    sensor: room_temp
+    min_heating_off_time: 10s
+    min_heating_run_time: 10s
+    min_idle_time: 5s
+    default_preset: Home
+    preset:
+      - name: Home
+        default_target_temperature_low: 22.0 °C
+    visual:
+      min_temperature: 3.0 °C
+      max_temperature: 28.0 °C
+      temperature_step: 0.5 °C
+    heat_deadband: 0.3 °C
+    heat_overrun: 0.3 °C
+    heat_action: []
+    idle_action: []
+    off_mode:
+      - if:
+          condition:
+            lambda: 'return id(device_mode).current_option().str() == "Термостат 2";'
+          then:
+            - switch.turn_off: hw_relay
+    on_state:
+      - lambda: |-
+          float min_t = id(t2_min_temp).state;
+          float max_t = id(t2_max_temp).state;
+          if (min_t > max_t) max_t = min_t;
+          if (id(climate_2).target_temperature < min_t) {
+            auto call = id(climate_2).make_call();
+            call.set_target_temperature(min_t);
+            call.perform();
+          } else if (id(climate_2).target_temperature > max_t) {
+            auto call = id(climate_2).make_call();
+            call.set_target_temperature(max_t);
+            call.perform();
+          }
+    on_control:
+      - lambda: |-
+          bool was_off = (id(device_mode).current_option().str() == "Выкл");
+          if (x.get_mode().has_value()) {
+            if (*x.get_mode() == climate::CLIMATE_MODE_HEAT) {
+              if (id(device_mode).current_option().str() != "Термостат 2") {
+                id(device_mode).make_call().set_option("Термостат 2").perform();
+                if (was_off) id(power_on_banner).execute();
+              }
+            } else if (*x.get_mode() == climate::CLIMATE_MODE_OFF) {
+              if (id(device_mode).current_option().str() == "Термостат 2") {
+                id(hw_relay).turn_off();
+              }
+            }
+          } else if (x.get_target_temperature().has_value()) {
+            if (id(device_mode).current_option().str() != "Термостат 2") {
+              id(device_mode).make_call().set_option("Термостат 2").perform();
+              if (was_off) id(power_on_banner).execute();
+            }
+          }
+
+# ==============================================================================
+# ДИНАМИЧЕСКИЙ КОНТРОЛЛЕР ГИСТЕРЕЗИСА И ТАЙМЕРА СНА
+# ==============================================================================
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          std::string mode = id(device_mode).current_option().str();
+          bool is_power_off = (mode == "Выкл");
+
+          // 1. Таймер сна экрана (в режиме "Выкл" засыпаем через 5 секунд)
+          int sleep_limit = is_power_off ? 2 : (int)id(display_sleep_sec).state;
+
+          if (sleep_limit > 0 && id(screen_awake) && !id(pairing_active)) {
+            if (id(sleep_counter) > 0) {
+              id(sleep_counter)--;
+            } else {
+              id(screen_awake) = false;
+              id(ui_page) = 0;
+              id(editing_target) = false;
+              id(editing_menu_item) = false;
+              id(oled_display).fill(COLOR_OFF);
+              id(oled_display).update();
+              id(oled_display).turn_off();
+            }
+          } else if (!is_power_off && sleep_limit == 0 && !id(screen_awake)) {
+            id(screen_awake) = true;
+            id(oled_display).update();
+            id(oled_display).turn_on();
+          }
+
+          // 2. Проверка обрыва датчика и автономная логика управления реле
+          float volt = id(ntc_voltage).state;
+          float temp = id(room_temp).state;
+
+          if (id(sensor_ready)) {
+            if (is_power_off) {
+              if (id(hw_relay).state) {
+                id(hw_relay).turn_off();
+              }
+              if (id(sensor_fault)) {
+                id(sensor_fault) = false;
+                id(buzzer_pwm).turn_off();
+              }
+            } else {
+              if (std::isnan(volt) || volt > 2.38f || std::isnan(temp)) {
+                if (!id(sensor_fault)) {
+                  id(sensor_fault) = true;
+                  id(hw_relay).turn_off();
+                  id(wake_screen).execute();
+                  id(alarm_beep_loop).execute();
+                }
+              } else {
+                if (id(sensor_fault)) {
+                  id(sensor_fault) = false;
+                  id(buzzer_pwm).turn_off();
+                }
+
+                if (mode == "Термостат 1" && id(climate_1).mode != climate::CLIMATE_MODE_OFF) {
+                  float target = id(climate_1).target_temperature;
+                  float h_diff = id(t1_heat_diff).state;
+                  float c_diff = id(t1_cool_diff).state;
+                  if (temp <= (target - h_diff) && !id(hw_relay).state) {
+                    id(hw_relay).turn_on();
+                  } else if (temp >= (target + c_diff) && id(hw_relay).state) {
+                    id(hw_relay).turn_off();
+                  }
+                } else if (mode == "Термостат 2" && id(climate_2).mode != climate::CLIMATE_MODE_OFF) {
+                  float target = id(climate_2).target_temperature;
+                  float h_diff = id(t2_heat_diff).state;
+                  float c_diff = id(t2_cool_diff).state;
+                  if (temp <= (target - h_diff) && !id(hw_relay).state) {
+                    id(hw_relay).turn_on();
+                  } else if (temp >= (target + c_diff) && id(hw_relay).state) {
+                    id(hw_relay).turn_off();
+                  }
+                }
+              }
+            }
+          }
+
+          // 3. Индикация статуса Wi-Fi
+          if (id(pairing_active) || id(ui_page) == 4) {
+            static bool blink_state = false;
+            blink_state = !blink_state;
+            if (blink_state) id(wifi_led).turn_on();
+            else id(wifi_led).turn_off();
+          } else if (WiFi.status() == WL_CONNECTED) {
+            id(wifi_led).turn_on();
+          } else {
+            id(wifi_led).turn_off();
+          }
+
+# ==============================================================================
+# СКРИПТЫ И ВЫХОДЫ
+# ==============================================================================
+script:
+  - id: wake_screen
+    mode: restart
+    then:
+      - lambda: |-
+          bool is_power_off = (id(device_mode).current_option().str() == "Выкл");
+          id(sleep_counter) = is_power_off ? 2 : (int)id(display_sleep_sec).state;
+          if (!id(screen_awake)) {
+            id(screen_awake) = true;
+            id(oled_display).update();
+            id(oled_display).turn_on();
+            id(oled_display).set_contrast(id(display_brightness).state / 100.0f);
+          }
+
+  - id: power_on_banner
+    mode: restart
+    then:
+      - lambda: |-
+          id(showing_power_on) = true;
+          id(ui_page) = 0;
+          id(editing_target) = false;
+          id(editing_menu_item) = false;
+          id(wake_screen).execute();
+      - delay: 2s
+      - lambda: |-
+          id(showing_power_on) = false;
+          id(wake_screen).execute();
+
+  - id: apply_mode_logic
+    mode: restart
+    then:
+      - lambda: |-
+          std::string m = id(device_mode).current_option().str();
+          if (m == "Термостат 1") {
+            if (id(climate_1).mode != climate::CLIMATE_MODE_HEAT) {
+              id(climate_1).make_call().set_mode(climate::CLIMATE_MODE_HEAT).perform();
+            }
+            if (id(climate_2).mode != climate::CLIMATE_MODE_OFF) {
+              id(climate_2).make_call().set_mode(climate::CLIMATE_MODE_OFF).perform();
+            }
+          } else if (m == "Термостат 2") {
+            if (id(climate_1).mode != climate::CLIMATE_MODE_OFF) {
+              id(climate_1).make_call().set_mode(climate::CLIMATE_MODE_OFF).perform();
+            }
+            if (id(climate_2).mode != climate::CLIMATE_MODE_HEAT) {
+              id(climate_2).make_call().set_mode(climate::CLIMATE_MODE_HEAT).perform();
+            }
+          } else {
+            if (id(climate_1).mode != climate::CLIMATE_MODE_OFF) {
+              id(climate_1).make_call().set_mode(climate::CLIMATE_MODE_OFF).perform();
+            }
+            if (id(climate_2).mode != climate::CLIMATE_MODE_OFF) {
+              id(climate_2).make_call().set_mode(climate::CLIMATE_MODE_OFF).perform();
+            }
+            id(hw_relay).turn_off();
+          }
+
+          if (m == "Выкл") {
+            id(showing_power_on) = false;
+            id(ui_page) = 0;
+            id(editing_target) = false;
+            id(editing_menu_item) = false;
+            id(sleep_counter) = 2;
+            if (!id(screen_awake)) {
+              id(screen_awake) = true;
+              id(oled_display).update();
+              id(oled_display).turn_on();
+              id(oled_display).set_contrast(id(display_brightness).state / 100.0f);
+            }
+          }
+
+  - id: alarm_beep_loop
+    mode: single
+    then:
+      - while:
+          condition:
+            lambda: 'return id(sensor_fault);'
+          then:
+            - output.libretiny_pwm.set_frequency:
+                id: buzzer_pwm
+                frequency: 4000
+            - output.set_level:
+                id: buzzer_pwm
+                level: 0.45
+            - delay: 0.5s
+            - output.turn_off: buzzer_pwm
+            - if:
+                condition:
+                  lambda: 'return id(sensor_fault);'
+                then:
+                  - output.libretiny_pwm.set_frequency:
+                      id: buzzer_pwm
+                      frequency: 3900
+                  - output.set_level:
+                      id: buzzer_pwm
+                      level: 0.45
+                  - delay: 0.8s
+                  - output.turn_off: buzzer_pwm
+                  - delay: 2.0s
+
+  - id: start_pairing_ap
+    mode: single
+    then:
+      - lambda: |-
+          id(pairing_active) = true;
+          id(editing_target) = false;
+          id(editing_menu_item) = false;
+          id(ui_page) = 4;
+          id(wake_screen).execute();
+          WiFi.mode(WIFI_AP_STA);
+          WiFi.softAP("Thermostat_TP5W", "kJLSee7EBOD8");
+          if (captive_portal::global_captive_portal != nullptr) {
+            captive_portal::global_captive_portal->start();
+          }
+      - output.libretiny_pwm.set_frequency:
+          id: buzzer_pwm
+          frequency: 4000
+      - output.set_level:
+          id: buzzer_pwm
+          level: 0.45
+      - delay: 150ms
+      - output.turn_off: buzzer_pwm
+      - delay: 100ms
+      - output.set_level:
+          id: buzzer_pwm
+          level: 0.45
+      - delay: 150ms
+      - output.turn_off: buzzer_pwm
+      - wait_until:
+          condition:
+            lambda: |-
+              return !id(pairing_active) || (captive_portal::global_captive_portal != nullptr && !captive_portal::global_captive_portal->is_active());
+      - if:
+          condition:
+            lambda: 'return id(pairing_active);'
+          then:
+            - delay: 2s
+            - lambda: 'ESP.restart();'
+
+  - id: stop_pairing_ap
+    mode: single
+    then:
+      - lambda: |-
+          id(pairing_active) = false;
+          id(ui_page) = 0;
+          if (captive_portal::global_captive_portal != nullptr) {
+            captive_portal::global_captive_portal->end();
+          }
+          WiFi.softAPdisconnect(true);
+          WiFi.mode(WIFI_STA);
+          id(wake_screen).execute();
+
+output:
+  - platform: libretiny_pwm
+    id: buzzer_pwm
+    pin: P6
+    frequency: 3900Hz
+
+  - platform: gpio
+    id: back_led
+    pin: P9
+    inverted: true
+
+  - platform: gpio
+    id: wifi_led
+    pin: P8
+    inverted: true
+
+# ==============================================================================
+# КНОПКИ УПРАВЛЕНИЯ
+# ==============================================================================
+binary_sensor:
+  - platform: gpio
+    id: btn_mode
+    pin: { number: P22, mode: { input: true, pullup: true }, inverted: true }
+    on_multi_click:
+      - timing:
+          - ON for at least 1.5s
+        then:
+          - lambda: |-
+              if (id(ui_page) == 4 || id(pairing_active)) return;
+
+              std::string m = id(device_mode).current_option().str();
+              if (m == "Выкл") {
+                std::string target_mode = id(last_active_mode);
+                if (target_mode != "Термостат 1" && target_mode != "Термостат 2" && target_mode != "Розетка") {
+                  target_mode = "Термостат 1";
+                }
+                id(device_mode).make_call().set_option(target_mode).perform();
+                id(power_on_banner).execute();
+              } else {
+                id(device_mode).make_call().set_option("Выкл").perform();
+              }
+
+      - timing:
+          - ON for at most 0.8s
+          - OFF for at least 0.1s
+        then:
+          - lambda: |-
+              std::string m = id(device_mode).current_option().str();
+              if (m == "Выкл") return;
+
+              if (!id(screen_awake)) {
+                id(wake_screen).execute();
+                return;
+              }
+              id(wake_screen).execute();
+
+              if (id(ui_page) == 4) return;
+
+              if (id(ui_page) == 0) {
+                if (id(showing_power_on)) {
+                  id(showing_power_on) = false;
+                  return;
+                }
+                if (id(editing_target)) {
+                  if (m == "Термостат 1") {
+                    auto call = id(climate_1).make_call();
+                    call.set_target_temperature(id(temp_target_edit));
+                    call.perform();
+                  } else if (m == "Термостат 2") {
+                    auto call = id(climate_2).make_call();
+                    call.set_target_temperature(id(temp_target_edit));
+                    call.perform();
+                  }
+                  id(editing_target) = false;
+                  return;
+                }
+                if (m == "Термостат 1") id(mode_select_index) = 0;
+                else if (m == "Термостат 2") id(mode_select_index) = 1;
+                else id(mode_select_index) = 2;
+                id(ui_page) = 1;
+              } else if (id(ui_page) == 1) {
+                int idx = id(mode_select_index);
+                if (idx == 0) {
+                  id(device_mode).make_call().set_option("Термостат 1").perform();
+                  id(ui_page) = 0;
+                } else if (idx == 1) {
+                  id(device_mode).make_call().set_option("Термостат 2").perform();
+                  id(ui_page) = 0;
+                } else if (idx == 2) {
+                  id(device_mode).make_call().set_option("Розетка").perform();
+                  id(ui_page) = 0;
+                } else {
+                  id(menu_index) = 0;
+                  id(editing_menu_item) = false;
+                  id(ui_page) = 2;
+                }
+              } else if (id(ui_page) == 2) {
+                if (id(menu_index) == 7) {
+                  id(flip_display).toggle();
+                } else {
+                  id(editing_menu_item) = !id(editing_menu_item);
+                }
+              } else {
+                id(ui_page) = 0;
+              }
+
+  - platform: gpio
+    id: btn_back
+    pin: { number: P23, mode: { input: true, pullup: true }, inverted: true }
+    on_multi_click:
+      - timing:
+          - ON for at least 5.0s
+        then:
+          - lambda: |-
+              if (id(device_mode).current_option().str() == "Выкл" && !id(pairing_active)) {
+                id(start_pairing_ap).execute();
+              }
+
+      - timing:
+          - ON for at most 0.8s
+          - OFF for at least 0.1s
+        then:
+          - lambda: |-
+              if (id(ui_page) == 4 || id(pairing_active)) {
+                id(stop_pairing_ap).execute();
+                return;
+              }
+
+              std::string m = id(device_mode).current_option().str();
+              if (m == "Выкл") return;
+
+              if (!id(screen_awake)) {
+                id(wake_screen).execute();
+                return;
+              }
+              id(wake_screen).execute();
+
+              if (id(ui_page) == 0) {
+                if (id(showing_power_on)) {
+                  id(showing_power_on) = false;
+                } else if (id(editing_target)) {
+                  id(editing_target) = false;
+                } else {
+                  id(ui_page) = 3;
+                }
+              } else if (id(ui_page) == 1) {
+                id(ui_page) = 0;
+              } else if (id(ui_page) == 2) {
+                if (id(editing_menu_item)) {
+                  id(editing_menu_item) = false;
+                } else {
+                  id(ui_page) = 0;
+                }
+              } else {
+                id(ui_page) = 0;
+              }
+
+  - platform: gpio
+    id: btn_plus
+    pin: { number: P24, mode: { input: true, pullup: true }, inverted: true }
+    on_press:
+      - lambda: |-
+          std::string m = id(device_mode).current_option().str();
+          if (m == "Выкл") return;
+
+          if (!id(screen_awake)) {
+            id(wake_screen).execute();
+            return;
+          }
+          id(wake_screen).execute();
+
+          if (id(ui_page) == 0) {
+            if (id(showing_power_on)) {
+              id(showing_power_on) = false;
+              return;
+            }
+            if (id(sensor_fault)) return;
+            if (m == "Термостат 1") {
+              if (!id(editing_target)) {
+                id(temp_target_edit) = id(climate_1).target_temperature;
+                id(editing_target) = true;
+              } else {
+                float step = id(t1_step).state;
+                float max_t = id(t1_max_temp).state;
+                id(temp_target_edit) = std::min(max_t, id(temp_target_edit) + step);
+              }
+            } else if (m == "Термостат 2") {
+              if (!id(editing_target)) {
+                id(temp_target_edit) = id(climate_2).target_temperature;
+                id(editing_target) = true;
+              } else {
+                float step = id(t2_step).state;
+                float max_t = id(t2_max_temp).state;
+                id(temp_target_edit) = std::min(max_t, id(temp_target_edit) + step);
+              }
+            } else if (m == "Розетка") {
+              id(hw_relay).turn_on();
+            }
+            } else if (id(ui_page) == 1) {
+              id(mode_select_index) = (id(mode_select_index) + 1) % 4;
+            } else if (id(ui_page) == 2) {
+              if (!id(editing_menu_item)) {
+                id(menu_index) = (id(menu_index) + 1) % 8;
+              } else {
+                int idx = id(menu_index);
+                bool is_t1 = (m == "Термостат 1");
+                if (idx == 0) {
+                  auto n = is_t1 ? id(t1_heat_diff) : id(t2_heat_diff);
+                  n->make_call().set_value(std::min(5.0f, n->state + 0.1f)).perform();
+                } else if (idx == 1) {
+                  auto n = is_t1 ? id(t1_cool_diff) : id(t2_cool_diff);
+                  n->make_call().set_value(std::min(5.0f, n->state + 0.1f)).perform();
+                } else if (idx == 2) {
+                  auto n = is_t1 ? id(t1_min_temp) : id(t2_min_temp);
+                  n->make_call().set_value(std::min(28.0f, n->state + 0.5f)).perform();
+                } else if (idx == 3) {
+                  auto n = is_t1 ? id(t1_max_temp) : id(t2_max_temp);
+                  n->make_call().set_value(std::min(28.0f, n->state + 0.5f)).perform();
+                } else if (idx == 4) {
+                  auto n = is_t1 ? id(t1_step) : id(t2_step);
+                  n->make_call().set_value(std::min(1.0f, n->state + 0.1f)).perform();
+                } else if (idx == 5) {
+                  id(display_brightness).make_call().set_value(std::min(100.0f, id(display_brightness).state + 10.0f)).perform();
+                } else if (idx == 6) {
+                  id(display_sleep_sec).make_call().set_value(std::min(300.0f, id(display_sleep_sec).state + 10.0f)).perform();
+                } else if (idx == 7) {
+                  id(flip_display).toggle();
+                }
+              }
+            }
+
+  - platform: gpio
+    id: btn_minus
+    pin: { number: P26, mode: { input: true, pullup: true }, inverted: true }
+    on_press:
+      - lambda: |-
+          std::string m = id(device_mode).current_option().str();
+          if (m == "Выкл") return;
+
+          if (!id(screen_awake)) {
+            id(wake_screen).execute();
+            return;
+          }
+          id(wake_screen).execute();
+
+          if (id(ui_page) == 0) {
+            if (id(showing_power_on)) {
+              id(showing_power_on) = false;
+              return;
+            }
+            if (id(sensor_fault)) return;
+            if (m == "Термостат 1") {
+              if (!id(editing_target)) {
+                id(temp_target_edit) = id(climate_1).target_temperature;
+                id(editing_target) = true;
+              } else {
+                float step = id(t1_step).state;
+                float min_t = id(t1_min_temp).state;
+                id(temp_target_edit) = std::max(min_t, id(temp_target_edit) - step);
+              }
+            } else if (m == "Термостат 2") {
+              if (!id(editing_target)) {
+                id(temp_target_edit) = id(climate_2).target_temperature;
+                id(editing_target) = true;
+              } else {
+                float step = id(t2_step).state;
+                float min_t = id(t2_min_temp).state;
+                id(temp_target_edit) = std::max(min_t, id(temp_target_edit) - step);
+              }
+            } else if (m == "Розетка") {
+            id(hw_relay).turn_off();
+            }
+            } else if (id(ui_page) == 1) {
+            id(mode_select_index) = (id(mode_select_index) + 3) % 4;
+            } else if (id(ui_page) == 2) {
+            if (!id(editing_menu_item)) {
+            id(menu_index) = (id(menu_index) + 7) % 8;
+            } else {
+            int idx = id(menu_index);
+            bool is_t1 = (m == "Термостат 1");
+            if (idx == 0) {
+            auto n = is_t1 ? id(t1_heat_diff) : id(t2_heat_diff);
+            n->make_call().set_value(std::max(0.1f, n->state - 0.1f)).perform();
+            } else if (idx == 1) {
+            auto n = is_t1 ? id(t1_cool_diff) : id(t2_cool_diff);
+            n->make_call().set_value(std::max(0.1f, n->state - 0.1f)).perform();
+            } else if (idx == 2) {
+            auto n = is_t1 ? id(t1_min_temp) : id(t2_min_temp);
+            n->make_call().set_value(std::max(3.0f, n->state - 0.5f)).perform();
+            } else if (idx == 3) {
+            auto n = is_t1 ? id(t1_max_temp) : id(t2_max_temp);
+            n->make_call().set_value(std::max(3.0f, n->state - 0.5f)).perform();
+            } else if (idx == 4) {
+            auto n = is_t1 ? id(t1_step) : id(t2_step);
+            n->make_call().set_value(std::max(0.1f, n->state - 0.1f)).perform();
+            } else if (idx == 5) {
+            id(display_brightness).make_call().set_value(std::max(10.0f, id(display_brightness).state - 10.0f)).perform();
+            } else if (idx == 6) {
+            id(display_sleep_sec).make_call().set_value(std::max(0.0f, id(display_sleep_sec).state - 10.0f)).perform();
+            } else if (idx == 7) {
+            id(flip_display).toggle();
+            }
+            }
+            }
+
+# ==============================================================================
+# ДИСПЛЕЙ SSD1306 SPI С КИРИЛЛИЦЕЙ И ИНТЕРФЕЙСОМ
+# ==============================================================================
+
+spi:
+  clk_pin: P14
+  mosi_pin: P16
+  interface: software
+
+font:
+  - file: "gfonts://Roboto"
+    id: font_small
+    size: 12
+    glyphs: '!"%()[]+=,-_./:°<>0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя'
+
+  - file: "gfonts://Roboto"
+    id: font_title
+    size: 16
+    glyphs: '!"%()+=,-_./:°<>0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя'
+
+  - file: "gfonts://Roboto"
+    id: font_large
+    size: 28
+    glyphs: ' .!+-0123456789<°APCВКЛЫ'
+
+  - file: "fonts/MaterialIcons-Regular.ttf"
+    id: font_icon
+    size: 24
+    glyphs:
+      - "\uE1FF"
+      - "\uF077"
+
+display:
+  - platform: ssd1306_spi
+    id: oled_display
+    model: "SSD1306 128x64"
+    cs_pin: P15
+    dc_pin: P28
+    reset_pin: P17
+    update_interval: 250ms
+    lambda: |-
+      if ((id(ui_page) == 1 || id(ui_page) == 2 || id(ui_page) == 4 || id(editing_target)) && id(screen_awake)) {
+      id(back_led).turn_on();
+      } else {
+      id(back_led).turn_off();
+      }
+      if (!id(screen_awake)) return;std::string m = id(device_mode).current_option().str();
+      std::string active_name = (m == "Термостат 1") ? id(name_t1).state : ((m == "Термостат 2") ? id(name_t2).state : "Розетка");if (id(ui_page) == 0) {
+      if (m == "Выкл") {
+      it.print(64, 32, id(font_large), TextAlign::CENTER, "ВЫКЛ");
+      return;
+      }
+      if (id(showing_power_on)) {
+      it.print(64, 32, id(font_large), TextAlign::CENTER, "ВКЛ");
+      return;
+      }
+      if (id(sensor_fault)) {
+      it.print(64, 0, id(font_title), TextAlign::TOP_CENTER, "Ошибка NTC");
+      it.line(0, 18, 128, 18);
+      it.print(2, 41, id(font_icon), TextAlign::CENTER_LEFT, "\uE1FF");
+      it.print(22, 41, id(font_large), TextAlign::CENTER_LEFT, "!");
+      it.print(80, 41, id(font_large), TextAlign::CENTER, "< 4.5°");
+      return;
+      }it.printf(0, 0, id(font_title), TextAlign::TOP_LEFT, "%s", active_name.c_str());
+      it.printf(128, 0, id(font_title), TextAlign::TOP_RIGHT, "%.1f°C", id(room_temp).state);
+      it.line(0, 18, 128, 18);if (m == "Розетка") {
+      it.printf(64, 41, id(font_large), TextAlign::CENTER, "%s", id(hw_relay).state ? "ВКЛ" : "ВЫКЛ");
+      } else {
+      bool is_t1 = (m == "Термостат 1");
+      float target = id(editing_target) ? id(temp_target_edit) : (is_t1 ? id(climate_1).target_temperature : id(climate_2).target_temperature);
+      bool is_off = is_t1 ? (id(climate_1).mode == climate::CLIMATE_MODE_OFF) : (id(climate_2).mode == climate::CLIMATE_MODE_OFF);if (is_off && !id(editing_target)) {
+      it.print(64, 41, id(font_large), TextAlign::CENTER, "ВЫКЛ");
+      } else {
+      it.printf(64, 41, id(font_large), TextAlign::CENTER, "%.1f°", target);
+      }if (id(editing_target)) {
+      it.print(1, 40, id(font_large), TextAlign::CENTER_LEFT, "-");
+      it.print(127, 40, id(font_large), TextAlign::CENTER_RIGHT, "+");
+      } else if (!is_off) {
+      it.print(126, 41, id(font_icon), TextAlign::CENTER_RIGHT, "\uF077");
+      }
+      }
+      } else if (id(ui_page) == 1) {
+      int idx = id(mode_select_index);
+      it.print(64, 0, id(font_small), TextAlign::TOP_CENTER, "Выбор режима");
+      it.line(0, 14, 128, 14);const char* label = "";
+      if (idx == 0) label = id(name_t1).state.c_str();
+      else if (idx == 1) label = id(name_t2).state.c_str();
+      else if (idx == 2) label = "Розетка";
+      else label = "Настройки";it.print(2, 32, id(font_title), TextAlign::CENTER_LEFT, "<");
+      it.printf(64, 32, id(font_title), TextAlign::CENTER, "%s", label);
+      it.print(126, 32, id(font_title), TextAlign::CENTER_RIGHT, ">");it.print(0, 52, id(font_small), "+/-:выб  M:ОК  B:вых");
+      } else if (id(ui_page) == 2) {
+      int idx = id(menu_index);
+      bool is_t1 = (m == "Термостат 1");
+      bool edit = id(editing_menu_item);
+      it.printf(0, 0, id(font_small), "Настройка (%d/8)", idx + 1);
+      it.line(0, 14, 128, 14);const char* prefix = edit ? "[изм] " : "> ";if (idx == 0) {
+      float val = is_t1 ? id(t1_heat_diff).state : id(t2_heat_diff).state;
+      it.print(0, 20, id(font_small), "Допуск нагрева:");
+      it.printf(0, 38, id(font_small), "%s%.1f °C", prefix, val);
+      } else if (idx == 1) {
+      float val = is_t1 ? id(t1_cool_diff).state : id(t2_cool_diff).state;
+      it.print(0, 20, id(font_small), "Допуск охлажд.:");
+      it.printf(0, 38, id(font_small), "%s%.1f °C", prefix, val);
+      } else if (idx == 2) {
+      float val = is_t1 ? id(t1_min_temp).state : id(t2_min_temp).state;
+      it.print(0, 20, id(font_small), "Мин. шкалы:");
+      it.printf(0, 38, id(font_small), "%s%.1f °C", prefix, val);
+      } else if (idx == 3) {
+      float val = is_t1 ? id(t1_max_temp).state : id(t2_max_temp).state;
+      it.print(0, 20, id(font_small), "Макс. шкалы:");
+      it.printf(0, 38, id(font_small), "%s%.1f °C", prefix, val);
+      } else if (idx == 4) {
+      float val = is_t1 ? id(t1_step).state : id(t2_step).state;
+      it.print(0, 20, id(font_small), "Шаг температуры:");
+      it.printf(0, 38, id(font_small), "%s%.1f °C", prefix, val);
+      } else if (idx == 5) {
+      it.print(0, 20, id(font_small), "Яркость экрана:");
+      it.printf(0, 38, id(font_small), "%s%.0f %%", prefix, id(display_brightness).state);
+      } else if (idx == 6) {
+      it.print(0, 20, id(font_small), "Сон экрана (сек):");
+      it.printf(0, 38, id(font_small), "%s%.0f сек", prefix, id(display_sleep_sec).state);
+      } else if (idx == 7) {
+      it.print(0, 20, id(font_small), "Поворот 180°:");
+      it.printf(0, 38, id(font_small), "> %s", id(flip_display).state ? "Включен" : "Обычный");
+      }if (edit) {
+      it.print(0, 52, id(font_small), "+/-:изм  M:ОК");
+      } else {
+      it.print(0, 52, id(font_small), "+/-:лист M:изм B:вых");
+      }
+      } else if (id(ui_page) == 3) {
+      it.print(0, 0, id(font_small), "Информация");
+      it.line(0, 14, 128, 14);
+      it.printf(0, 18, id(font_small), "Датчик: %.1f °C", id(room_temp).state);
+      it.printf(0, 33, id(font_small), "Wi-Fi: %.0f dBm", id(wifi_dbm).state);
+      auto ip = WiFi.localIP();
+      it.printf(0, 48, id(font_small), "IP: %d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3]);
+      } else if (id(ui_page) == 4) {
+      it.print(2, 8, id(font_title), TextAlign::TOP_LEFT, "Режим");
+      it.print(2, 28, id(font_large), TextAlign::TOP_LEFT, "AP");
+      it.qr_code(68, 2, id(qr_ap_wifi), COLOR_ON, 2);
+      }
