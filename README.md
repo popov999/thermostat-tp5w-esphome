@@ -85,4 +85,7 @@
    esphome compile thermostat-tp5w.yaml
    ```
 4. Прошейте полученный `.uf2` или `.bin` файл через [BK7231 GUI Flash Tool](https://github.com/openshwprojects/BK7231GUIFlashTool), `ltchiptool` (если устройство прошивается впервые по UART) или загрузите по воздуху (OTA), если на устройстве уже установлен OpenBeken / ESPHome.
+---
+
+**В программировании я не особо силен. Прошивка написана с помощью ИИ от Google!!!**
 
