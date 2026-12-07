@@ -775,32 +775,38 @@ script:
   - id: start_pairing_ap
     mode: single
     then:
+      # 1. Сначала переводим экран в режим AP и подаём чёткий двойной сигнал
       - lambda: |-
           id(pairing_active) = true;
           id(editing_target) = false;
           id(editing_menu_item) = false;
           id(ui_page) = 4;
           id(wake_screen).execute();
-          WiFi.disconnect(false);
-          WiFi.mode(WIFI_AP_STA);
-          WiFi.softAP("Thermostat_TP5W", "kJLSee7EBOD8");
-          if (captive_portal::global_captive_portal != nullptr) {
-            captive_portal::global_captive_portal->start();
-          }
       - output.libretiny_pwm.set_frequency:
           id: buzzer_pwm
           frequency: 4000
       - output.set_level:
           id: buzzer_pwm
           level: 0.45
-      - delay: 150ms
+      - delay: 120ms
       - output.turn_off: buzzer_pwm
       - delay: 100ms
       - output.set_level:
           id: buzzer_pwm
           level: 0.45
-      - delay: 150ms
+      - delay: 120ms
       - output.turn_off: buzzer_pwm
+      - delay: 100ms
+      # 2. Запускаем чистый режим WIFI_AP (без STA, чтобы старый роутер не перебивал сопряжение)
+      - lambda: |-
+          WiFi.disconnect(false);
+          WiFi.mode(WIFI_AP);
+          WiFi.softAP("Thermostat_TP5W", "kJLSee7EBOD8");
+          if (captive_portal::global_captive_portal != nullptr) {
+            captive_portal::global_captive_portal->start();
+          }
+      - delay: 2s
+      # 3. Ждём либо ручной отмены кнопкой BACK, либо пока captive_portal закроется после нажатия Save
       - wait_until:
           condition:
             lambda: |-
@@ -812,6 +818,7 @@ script:
           then:
             - delay: 2s
             - lambda: 'ESP.restart();'
+
 
   - id: stop_pairing_ap
     mode: single
