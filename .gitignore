@@ -3,7 +3,7 @@
 .receiver_peers.json
 .offloader_pairings.json
 .DS_Store
-secret.*
+secrets.yaml
 *.back[0-9]*
 *.bin
 *.uf2
