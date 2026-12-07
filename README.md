@@ -32,7 +32,7 @@
 ### Интеграция в Home Assistant
 |   |   |
 | :---: | :---: |
-| ![](images/ha1.png) | [](images/ha2.png) |
+| ![](images/ha1.png) | ![](images/ha2.png) |
 
 
 ## 🛠 Аппаратная распиновка (BK7231N QFN32)
