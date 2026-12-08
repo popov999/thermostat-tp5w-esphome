@@ -48,7 +48,7 @@ wifi:
   ap:
     ssid: Thermostat_TP5W
     password: kJLSee7EBOD8
-    ap_timeout: 5min
+    ap_timeout: 15s
   reboot_timeout: 0s
   on_connect:
     - lambda: |-
