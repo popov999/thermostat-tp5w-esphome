@@ -1,6 +1,10 @@
 # Board: Generic - BK7231N
 # Definition: definitions/boards/generic-bk7231n-qfn32/manifest.yaml
 
+substitutions:
+  ap_ssid_sub: "ESPHome_APO999"
+  ap_pass_sub: "kJLSee7EBOD8"
+
 esphome:
   name: thermostat-tp5w
   friendly_name: Thermostat_TP5W
@@ -49,8 +53,8 @@ wifi:
   # ssid: !secret wifi_ssid
   # password: !secret wifi_password
   ap:
-    ssid: ESPHome_APO999
-    password: kJLSee7EBOD8
+    ssid: "${ap_ssid_sub}"
+    password: "${ap_pass_sub}"
     ap_timeout: 15s
   reboot_timeout: 0s
   on_connect:
