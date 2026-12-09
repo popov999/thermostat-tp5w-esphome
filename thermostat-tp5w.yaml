@@ -4,6 +4,9 @@
 esphome:
   name: thermostat-tp5w
   friendly_name: Thermostat_TP5W
+  project:
+    name: "popov999.thermostat-tp5w"
+    version: "0.9.1"
   includes:
     - openbeken_components/bk_adc6.h
   on_boot:
