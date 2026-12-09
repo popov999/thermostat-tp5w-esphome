@@ -622,17 +622,21 @@ interval:
           // 2. Проверка обрыва датчика и автономная логика управления реле
           float volt = id(ntc_voltage).state;
           float temp = id(room_temp).state;
+          bool ignore_ntc_fault = (is_power_off || mode == "Розетка");
 
           if (id(sensor_ready)) {
-            if (is_power_off) {
-              if (id(hw_relay).state) {
-                id(hw_relay).turn_off();
-              }
+            if (is_power_off && id(hw_relay).state) {
+              id(hw_relay).turn_off();
+            }
+
+            if (ignore_ntc_fault) {
+              // В режимах "Выкл" и "Розетка" обрыв датчика NTC игнорируется и сирена отключена
               if (id(sensor_fault)) {
                 id(sensor_fault) = false;
                 id(buzzer_pwm).turn_off();
               }
             } else {
+              // В режимах термостатов (Т1 и Т2) контролируем целостность датчика NTC
               if (std::isnan(volt) || volt > 2.38f || std::isnan(temp)) {
                 if (!id(sensor_fault)) {
                   id(sensor_fault) = true;
@@ -668,6 +672,7 @@ interval:
               }
             }
           }
+
 
           // 3. Индикация статуса Wi-Fi
           if (id(pairing_active) || id(ui_page) == 4) {
