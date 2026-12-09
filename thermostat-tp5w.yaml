@@ -823,7 +823,7 @@ script:
           WiFi.setAutoReconnect(false);
           WiFi.disconnect(false);
           WiFi.mode(WIFI_AP);
-          WiFi.softAP("ESPHome_APO999", "kJLSee7EBOD8");
+          WiFi.softAP("${ap_ssid_sub}", "${ap_pass_sub}");
           if (captive_portal::global_captive_portal != nullptr) {
             captive_portal::global_captive_portal->start();
           }
