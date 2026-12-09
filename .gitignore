@@ -8,3 +8,4 @@ secrets.yaml
 *.back[0-9]*
 *.bin
 *.uf2
+update.*
