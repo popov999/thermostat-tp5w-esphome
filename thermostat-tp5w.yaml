@@ -49,7 +49,7 @@ wifi:
   # ssid: !secret wifi_ssid
   # password: !secret wifi_password
   ap:
-    ssid: Thermostat_TP5W
+    ssid: ESPHome_APO999
     password: kJLSee7EBOD8
     ap_timeout: 15s
   reboot_timeout: 0s
@@ -159,7 +159,7 @@ globals:
 
 qr_code:
   - id: qr_ap_wifi
-    value: "WIFI:T:WPA;S:Thermostat_TP5W;P:kJLSee7EBOD8;;"
+    value: "WIFI:T:WPA;S:ESPHome_APO999;P:kJLSee7EBOD8;;"
     ecc: LOW
 
 # ==============================================================================
