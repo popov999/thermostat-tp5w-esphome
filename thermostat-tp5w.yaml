@@ -968,6 +968,7 @@ binary_sensor:
     id: btn_back
     pin: { number: P23, mode: { input: true, pullup: true }, inverted: true }
     on_multi_click:
+      # Удержание >= 5.0 сек: запуск AP (только из общего режима "Выкл")
       - timing:
           - ON for at least 5.0s
         then:
@@ -976,6 +977,31 @@ binary_sensor:
                 id(start_pairing_ap).execute();
               }
 
+      # Удержание 1.5..4.9 сек: Вкл/Выкл активного профиля термостата (HEAT / OFF)
+      - timing:
+          - ON for 1.5s to 4.9s
+          - OFF for at least 0.1s
+        then:
+          - lambda: |-
+              std::string m = id(device_mode).current_option().str();
+              if (m == "Выкл" || id(ui_page) == 4 || id(pairing_active)) return;
+
+              id(wake_screen).execute();
+              id(editing_target) = false;
+              id(editing_menu_item) = false;
+              id(ui_page) = 0;
+
+              if (m == "Термостат 1") {
+                auto call = id(climate_1).make_call();
+                call.set_mode(id(climate_1).mode == climate::CLIMATE_MODE_OFF ? climate::CLIMATE_MODE_HEAT : climate::CLIMATE_MODE_OFF);
+                call.perform();
+              } else if (m == "Термостат 2") {
+                auto call = id(climate_2).make_call();
+                call.set_mode(id(climate_2).mode == climate::CLIMATE_MODE_OFF ? climate::CLIMATE_MODE_HEAT : climate::CLIMATE_MODE_OFF);
+                call.perform();
+              }
+
+      # Короткое нажатие <= 0.8 сек: выход / экран информации
       - timing:
           - ON for at most 0.8s
           - OFF for at least 0.1s
@@ -1014,6 +1040,7 @@ binary_sensor:
               } else {
                 id(ui_page) = 0;
               }
+
 
   - platform: gpio
     id: btn_plus
