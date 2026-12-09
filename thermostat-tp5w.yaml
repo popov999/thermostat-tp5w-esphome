@@ -819,7 +819,7 @@ script:
           WiFi.setAutoReconnect(false);
           WiFi.disconnect(false);
           WiFi.mode(WIFI_AP);
-          WiFi.softAP("Thermostat_TP5W", "kJLSee7EBOD8");
+          WiFi.softAP("ESPHome_APO999", "kJLSee7EBOD8");
           if (captive_portal::global_captive_portal != nullptr) {
             captive_portal::global_captive_portal->start();
           }
