@@ -6,7 +6,7 @@ esphome:
   friendly_name: Thermostat_TP5W
   project:
     name: "popov999.thermostat-tp5w"
-    version: "0.9.2"
+    version: "0.9.1"
   includes:
     - openbeken_components/bk_adc6.h
   on_boot:
@@ -454,6 +454,15 @@ sensor:
     id: wifi_dbm
     update_interval: 30s
     internal: true
+
+# ==============================================================================
+# ДИАГНОСТИЧЕСКИЕ ТЕКСТОВЫЕ СЕНСОРЫ ДЛЯ HOME ASSISTANT
+# ==============================================================================
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: "IP-адрес"
+      icon: "mdi:ip-network"
 
 # ==============================================================================
 # ДВА НЕЗАВИСИМЫХ ТЕРМОСТАТА (CLIMATE)
