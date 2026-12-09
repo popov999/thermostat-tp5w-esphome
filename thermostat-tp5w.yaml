@@ -977,10 +977,9 @@ binary_sensor:
                 id(start_pairing_ap).execute();
               }
 
-      # Удержание 1.5..4.9 сек: Вкл/Выкл активного профиля термостата (HEAT / OFF)
+      # Удержание >= 1.5 сек: мгновенное Вкл/Выкл профиля термостата без ожидания отпускания
       - timing:
-          - ON for 1.5s to 4.9s
-          - OFF for at least 0.1s
+          - ON for at least 1.5s
         then:
           - lambda: |-
               std::string m = id(device_mode).current_option().str();
@@ -1040,7 +1039,6 @@ binary_sensor:
               } else {
                 id(ui_page) = 0;
               }
-
 
   - platform: gpio
     id: btn_plus
