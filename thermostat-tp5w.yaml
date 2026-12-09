@@ -163,7 +163,7 @@ globals:
 
 qr_code:
   - id: qr_ap_wifi
-    value: "WIFI:T:WPA;S:ESPHome_APO999;P:kJLSee7EBOD8;;"
+    value: "WIFI:T:WPA;S:${ap_ssid_sub};P:${ap_pass_sub};;"
     ecc: LOW
 
 # ==============================================================================
