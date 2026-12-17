@@ -1,7 +1,11 @@
+// For ESPHome 2026.12.1
+
 #pragma once
 #include <Arduino.h>
 
 extern "C" {
+#include <include.h>
+#include <typedef.h>
 #include <saradc_pub.h>
 #include <drv_model_pub.h>
 #include <gpio_pub.h>
