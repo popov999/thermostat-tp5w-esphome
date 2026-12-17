@@ -10,7 +10,7 @@ esphome:
   friendly_name: Thermostat_TP5W
   project:
     name: "popov999.thermostat-tp5w"
-    version: "0.9.3"
+    version: "0.9.5"
   includes:
     - openbeken_components/bk_adc6.h
   on_boot:
@@ -1191,6 +1191,14 @@ binary_sensor:
               }
             }
           }
+
+  # Статус реле отображается в HA как сенсор.
+  - platform: template
+    name: "Состояние реле"
+    id: relay_state_sensor
+    icon: "mdi:electric-switch-closed"
+    lambda: 'return id(hw_relay).state;'
+
 
 
 # ==============================================================================
